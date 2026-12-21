@@ -1,0 +1,9 @@
+node_modules/
+build/
+dist/
+*.tgz
+*.vpkg
+buildinfo.json
+CMakeUserPresets.json
+tools/icons/
+.DS_Store
