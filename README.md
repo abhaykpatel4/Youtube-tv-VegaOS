@@ -17,6 +17,11 @@ A personal Fire TV Stick app for **Vega OS** (Amazon's Linux-based Fire TV OS) t
 > Not affiliated with or endorsed by Google or YouTube. "YouTube" is a trademark of Google LLC.
 > This is a personal project; use it in line with YouTube's Terms of Service.
 
+## Install
+
+Download the `.vpkg` from **Releases** and follow **[INSTALL.md](INSTALL.md)**: it walks through
+enabling Developer Mode on the stick and sending the package from a computer.
+
 ## Repository layout
 
 | Folder | What it is |
