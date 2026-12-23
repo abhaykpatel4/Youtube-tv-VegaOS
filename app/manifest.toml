@@ -1,11 +1,11 @@
 schema-version = 1
 
 [package]
-title = "YouTube TV (Ad-skip)"
-version = "0.3.0"
+title = "TubeNest"
+version = "0.6.1"
 # Floor so local builds pass vpt validate; pass an increasing --build-number for every Appstore upload.
-build-number = 3
-id = "com.abhay.yttv"
+build-number = 40
+id = "com.abhay.tubenest"
 icon = "@image/app_icon.png"
 
 [os.version]
@@ -15,7 +15,7 @@ target = "2.0"
 [needs]
 [components]
 [[components.interactive]]
-id = "com.abhay.yttv.main"
+id = "com.abhay.tubenest.main"
 runtime-module = "/com.amazon.kepler.runtime.react_native_kepler_4@IReactNativeKepler_0"
 launch-type = "singleton"
 categories = ["com.amazon.category.main"]

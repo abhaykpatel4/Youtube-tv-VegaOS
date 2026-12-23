@@ -1,4 +1,4 @@
-"""Draws the app icon (512x512) and splash screen (1920x1080) for the YouTube TV app.
+"""Draws the app icon (512x512) and splash screen (1920x1080) for TubeNest.
 
 Original design: dark background, red-to-magenta gradient ring, white rounded play button.
 Usage: python make_icons.py <output_dir>
@@ -89,7 +89,7 @@ splash = background((1920, 1080)).convert("RGBA")
 e = emblem(380)
 splash.alpha_composite(e, ((1920 - 380) // 2, 250))
 d = ImageDraw.Draw(splash)
-title, sub = "YouTube TV", "ad-skip  \u00b7  SponsorBlock"
+title, sub = "TubeNest", "ad-skip  \u00b7  SponsorBlock"
 f1, f2 = font(78), font(36, bold=False)
 w1 = d.textlength(title, font=f1)
 w2 = d.textlength(sub, font=f2)

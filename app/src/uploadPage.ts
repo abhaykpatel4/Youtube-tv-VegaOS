@@ -5,7 +5,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fire Stick videos</title>
+<title>TubeNest videos</title>
 <style>
   :root { --bg:#0f0f12; --card:#1c1c22; --line:#2c2c34; --text:#f2f2f5; --dim:#a0a0ab;
           --accent:#e8317a; --accent2:#b52bd6; --ok:#3ecf8e; --bad:#ff5a5a; }
@@ -39,12 +39,19 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
   .bar i { display:block; height:100%; width:0; background:var(--ok); transition:width .2s; }
   .err { color:var(--bad); }
   .empty { color:var(--dim); padding:14px 2px; }
+  details { margin:10px 2px 0; color:var(--dim); font-size:14px; }
+  summary { cursor:pointer; padding:4px 0; }
+  .opt { display:flex; align-items:center; gap:10px; margin:8px 0; flex-wrap:wrap; }
+  .opt b { width:120px; font-weight:500; color:var(--text); }
+  .opt input { display:block; flex:1; min-width:200px; color:var(--dim); font-size:13px; }
+  .row .ex { background:none; border:0; padding:4px 14px 0 0; color:var(--dim); font-size:12px; cursor:pointer; text-decoration:underline; }
+  .row .ex.on { color:var(--ok); text-decoration:none; }
   .note { color:var(--dim); font-size:13px; margin-top:28px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Fire Stick videos</h1>
+  <h1>TubeNest</h1>
   <p class="sub">Upload videos here &mdash; watch them on the TV under <b>My Videos</b> (press &#9776; in the app).</p>
 
   <label class="drop" id="drop">
@@ -54,6 +61,14 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
     <input type="file" id="file" accept="video/*,audio/*,.mkv,.mp4,.webm,.mov,.m4v" multiple>
   </label>
 
+  <details id="extras">
+    <summary>Optional: subtitles or different audio</summary>
+    <div class="opt"><b>Subtitles</b><input type="file" id="sub" accept=".srt,.vtt"></div>
+    <div class="opt"><b>Audio (MP3)</b><input type="file" id="aud" accept=".mp3,audio/mpeg"></div>
+    <div id="exnote">Choose these first, then the video. They are added to that one video; the MP3 plays instead of its own sound.</div>
+  </details>
+  <input type="file" id="later">
+
   <div class="space" id="space">Checking space&hellip;</div>
   <div class="meter"><i id="meter" style="width:0"></i></div>
 
@@ -62,7 +77,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
   <h2>On the Fire Stick</h2>
   <div id="list"><div class="empty">Loading&hellip;</div></div>
 
-  <p class="note">Keep the YouTube TV app open on the TV while uploading. If this page stops
+  <p class="note">Keep TubeNest open on the TV while uploading. If this page stops
   responding, the TV may have moved to another network &mdash; check the new link on the TV.</p>
 </div>
 <script>
@@ -81,13 +96,47 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) {
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
+  // Optional files are stored next to the video as <video>.sub.srt / .sub.vtt / .audio.mp3
+  var COMPANION = /\\.(thumb\\.jpg|sub\\.(srt|vtt)|audio\\.mp3)$/i;
+  var SUBS = ['.sub.srt', '.sub.vtt'], AUDIO = ['.audio.mp3'];
+  function remove(name) { return fetch('/api/delete?name=' + encodeURIComponent(name), {method: 'POST'}).catch(function () {}); }
+  function removeAll(video, ends) { return Promise.all(ends.map(function (e) { return remove(video + e); })); }
+  function extraButtons(name, have) {
+    function one(kind, ends, label) {
+      var on = ends.some(function (e) { return have[name + e]; });
+      return '<button class="ex' + (on ? ' on' : '') + '" data-kind="' + kind + '" data-on="' + (on ? 1 : '') + '" data-name="' + esc(name) + '">' +
+        (on ? label + ' added \\u2715' : 'Add ' + label.toLowerCase()) + '</button>';
+    }
+    return /\\.(mp3|m4a)$/i.test(name) ? '' : one('sub', SUBS, 'Subtitles') + one('aud', AUDIO, 'Audio');
+  }
+  // Subtitle files come in many encodings; the TV gets UTF-8.
+  function asUtf8(file) {
+    return file.arrayBuffer().then(function (b) {
+      var u = new Uint8Array(b), enc = u[0] === 0xFF && u[1] === 0xFE ? 'utf-16le' : u[0] === 0xFE && u[1] === 0xFF ? 'utf-16be' : '';
+      if (enc) { return new Blob([new TextDecoder(enc).decode(b)]); }
+      try { return new Blob([new TextDecoder('utf-8', {fatal: true}).decode(b)]); }
+      catch (e) { return new Blob([new TextDecoder('windows-1252').decode(b)]); }
+    });
+  }
+  function kindOf(file) { return /\\.(srt|vtt)$/i.test(file.name) ? 'sub' : /\\.mp3$/i.test(file.name) ? 'aud' : ''; }
+  // Queue an optional file for a video that is already on the stick.
+  function addExtra(video, file, kind) {
+    if (kindOf(file) !== kind) { alert(kind === 'sub' ? 'Choose an .srt or .vtt file.' : 'Choose an .mp3 file.'); return Promise.resolve(); }
+    var ends = kind === 'sub' ? SUBS : AUDIO;
+    var end = kind === 'sub' ? '.sub.' + file.name.split('.').pop().toLowerCase() : '.audio.mp3';
+    return Promise.all([kind === 'sub' ? asUtf8(file) : file, removeAll(video, ends)]).then(function (r) {
+      enqueue(r[0], video + end, (kind === 'sub' ? 'Subtitles: ' : 'Audio: ') + file.name);
+    });
+  }
+
   function refresh() {
     fetch('/api/list', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
       var used = d.total - d.free;
       document.getElementById('space').textContent = fmt(d.free) + ' free of ' + fmt(d.total);
       document.getElementById('meter').style.width = (d.total ? (used / d.total * 100) : 0) + '%';
-      var thumbs = {};
+      var thumbs = {}, have = {};
       d.files.forEach(function (f) {
+        have[f.name] = 1;
         if (!/\.thumb\.jpg$/.test(f.name)) return;
         if (f.size < 2500) {   // an all-black frame from an older version: remake it
           fetch('/api/delete?name=' + encodeURIComponent(f.name), {method: 'POST'});
@@ -95,13 +144,13 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
         }
         thumbs[f.name] = 1;
       });
-      var vids = d.files.filter(function (f) { return !/\.thumb\.jpg$/.test(f.name); });
+      var vids = d.files.filter(function (f) { return !COMPANION.test(f.name); });
       if (!vids.length) { listEl.innerHTML = '<div class="empty">No videos yet.</div>'; return; }
       listEl.innerHTML = vids.map(function (f) {
         var t = f.name + '.thumb.jpg';
         return '<div class="row">' + (thumbs[t] ? '<img src="/v/' + encodeURIComponent(t) + '">' : '<div class="noimg"></div>') +
           '<div class="name">' + esc(f.name) +
-          '<div class="meta">' + fmt(f.size) + ' &middot; ' + new Date(f.mtime * 1000).toLocaleString() + '</div></div>' +
+          '<div class="meta">' + fmt(f.size) + ' &middot; ' + new Date(f.mtime * 1000).toLocaleString() + '</div>' + extraButtons(f.name, have) + '</div>' +
           '<a href="/v/' + encodeURIComponent(f.name) + '" target="_blank"><button>Play</button></a>' +
           '<button class="del" data-name="' + esc(f.name) + '">Delete</button></div>';
       }).join('');
@@ -111,13 +160,30 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
     });
   }
 
+  var later = document.getElementById('later'), laterFor = null;
+  later.addEventListener('change', function () {
+    if (later.files[0] && laterFor) { addExtra(laterFor.name, later.files[0], laterFor.kind); }
+    later.value = '';
+  });
   listEl.addEventListener('click', function (e) {
+    var x = e.target.closest('button.ex');
+    if (x) {
+      var video = x.getAttribute('data-name'), kind = x.getAttribute('data-kind');
+      if (!x.getAttribute('data-on')) {
+        laterFor = {name: video, kind: kind};
+        later.accept = kind === 'sub' ? '.srt,.vtt' : '.mp3,audio/mpeg';
+        later.click();
+      } else if (confirm('Remove the ' + (kind === 'sub' ? 'subtitles' : 'added audio') + ' from "' + video + '"?')) {
+        removeAll(video, kind === 'sub' ? SUBS : AUDIO).then(refresh);
+      }
+      return;
+    }
     var b = e.target.closest('button.del');
     if (!b) return;
     var name = b.getAttribute('data-name');
     if (!confirm('Delete "' + name + '" from the Fire Stick?')) return;
     fetch('/api/delete?name=' + encodeURIComponent(name), {method: 'POST'})
-      .then(function () { return fetch('/api/delete?name=' + encodeURIComponent(name + '.thumb.jpg'), {method: 'POST'}); })
+      .then(function () { return removeAll(name, ['.thumb.jpg'].concat(SUBS, AUDIO)); })
       .then(refresh, refresh);
   });
 
@@ -174,15 +240,23 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
   }
 
   function addFiles(files) {
+    var subIn = document.getElementById('sub'), audIn = document.getElementById('aud');
+    var extras = [[subIn.files[0], 'sub'], [audIn.files[0], 'aud']].filter(function (x) { return x[0]; });
+    if (extras.length && files.length > 1) { alert('Choose one video at a time when adding subtitles or audio.'); return; }
     for (var i = 0; i < files.length; i++) {
-      var f = files[i];
-      var row = document.createElement('div');
-      row.className = 'row';
-      row.innerHTML = '<div class="name">' + esc(f.name) + '<div class="meta">' + fmt(f.size) +
-        ' &middot; <span class="st">waiting</span></div><div class="bar"><i></i></div></div>';
-      queueEl.appendChild(row);
-      queue.push({file: f, row: row});
+      enqueue(files[i], files[i].name, files[i].name, extras.length ? function (saved) {
+        extras.forEach(function (x) { addExtra(saved, x[0], x[1]); });
+      } : null);
     }
+    if (files.length) { subIn.value = audIn.value = ''; }
+  }
+  function enqueue(file, name, label, then) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = '<div class="name">' + esc(label) + '<div class="meta">' + fmt(file.size) +
+      ' &middot; <span class="st">waiting</span></div><div class="bar"><i></i></div></div>';
+    queueEl.appendChild(row);
+    queue.push({file: file, name: name, row: row, then: then});
     next();
   }
 
@@ -192,7 +266,7 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
     var job = queue.shift();
     var st = job.row.querySelector('.st'), bar = job.row.querySelector('.bar i');
     var xhr = new XMLHttpRequest();
-    xhr.open('POST', '/api/upload?name=' + encodeURIComponent(job.file.name));
+    xhr.open('POST', '/api/upload?name=' + encodeURIComponent(job.name));
     xhr.upload.onprogress = function (e) {
       if (!e.lengthComputable) return;
       var p = e.loaded / e.total * 100;
@@ -201,7 +275,9 @@ export const UPLOAD_PAGE = `<!DOCTYPE html>
     };
     xhr.onload = function () {
       if (xhr.status === 200) { st.textContent = 'done'; bar.style.width = '100%';
-        setTimeout(function () { job.row.remove(); }, 1500); }
+        setTimeout(function () { job.row.remove(); }, 1500);
+        // The server may have stored it under another name, e.g. "movie (1).mp4".
+        if (job.then) { job.then(JSON.parse(xhr.responseText).name); } }
       else { st.innerHTML = '<span class="err">failed: ' + esc(xhr.responseText || xhr.status) + '</span>'; }
       busy = false; refresh(); next();
     };

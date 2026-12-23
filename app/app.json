@@ -1,5 +1,5 @@
 {
   "//": "The declared app name must follow this pattern to be KRL-compatible",
-  "name": "com.abhay.yttv.main",
-  "displayName": "YouTube TV"
+  "name": "com.abhay.tubenest.main",
+  "displayName": "TubeNest"
 }

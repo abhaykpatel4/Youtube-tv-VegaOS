@@ -1,5 +1,5 @@
 {
-  "name": "@amazon-devices/yttv",
+  "name": "@amazon-devices/tubenest",
   "version": "0.0.1",
   "private": true,
   "files": [
@@ -12,6 +12,7 @@
     "test:snapshot": "jest --colors --updateSnapshot",
     "lint": "eslint src test --ext .ts,.tsx",
     "lint:fix": "eslint src test --ext .ts,.tsx --fix",
+    "prebuild:release": "node youtube/embed.js",
     "build:release": "react-native build-vega --build-type Release",
     "build:debug": "react-native build-vega --build-type Debug",
     "build:app": "npm-run-all build:release",
@@ -19,13 +20,14 @@
     "release": "npm-run-all lint test build:app"
   },
   "dependencies": {
+    "@amazon-devices/react-native-async-storage__async-storage": "~2.1.9",
     "@amazon-devices/react-native-kepler": "~4.0.0",
+    "@amazon-devices/react-native-w3cmedia": "~2.3.0",
     "@amazon-devices/sockserver": "file:../native-server/amazon-devices-sockserver-0.1.1.tgz",
     "@amazon-devices/webview": "~4.0.0",
     "qrcode-generator": "^1.4.4",
     "react": "19.2.0",
-    "react-native": "0.83.0",
-    "@amazon-devices/react-native-w3cmedia": "~2.3.0"
+    "react-native": "0.83.0"
   },
   "engines": {
     "node": ">=20"
@@ -55,7 +57,7 @@
   },
   "kepler": {
     "projectType": "application",
-    "appName": "YTTV",
+    "appName": "TubeNest",
     "targets": [
       "tv"
     ]

@@ -1,4 +1,4 @@
-# Installing on a Fire TV Stick (Vega OS)
+# Installing TubeNest on a Fire TV Stick (Vega OS)
 
 Vega OS has **no way to install an app by downloading it on the TV**: there is no "unknown sources"
 switch or Downloader-style installer. Sideloaded apps (`.vpkg` files) can only be sent to a stick
@@ -19,8 +19,8 @@ From the repo's **Releases** page, download the package for your stick:
 
 | File | For |
 |---|---|
-| `yttv-vega-<version>-armv7.vpkg` | most Fire TV Sticks (32-bit, e.g. Fire TV Stick 4K Select). **Try this first.** |
-| `yttv-vega-<version>-aarch64.vpkg` | 64-bit Vega devices |
+| `tubenest-vega-<version>-armv7.vpkg` | most Fire TV Sticks (32-bit, e.g. Fire TV Stick 4K Select). **Try this first.** |
+| `tubenest-vega-<version>-aarch64.vpkg` | 64-bit Vega devices |
 
 Not sure? After step 5 run `vega device shell` and then `uname -m` (`armv7l` = armv7, `aarch64` = aarch64).
 
@@ -82,11 +82,11 @@ supported but works for this purpose (it's what this app was built with): run
 ## 6. Send the package to the stick and install it
 
 ```bash
-vega device install-app --packagePath ~/Downloads/yttv-vega-<version>-armv7.vpkg
-vega device launch-app --appName com.abhay.yttv.main
+vega device install-app --packagePath ~/Downloads/tubenest-vega-<version>-armv7.vpkg
+vega device launch-app --appName com.abhay.tubenest.main
 ```
 
-The app appears in **Your Apps & Channels** as **YouTube TV (Ad-skip)**. To reach it quickly, highlight
+The app appears in **Your Apps & Channels** as **TubeNest**. To reach it quickly, highlight
 it, press **☰ → Move**, and put it at the front of the row.
 
 **Updating later:** run the same `install-app` command with the newer `.vpkg`. Your uploaded videos
@@ -94,17 +94,35 @@ are kept. (Uninstalling the app deletes them.)
 
 **Uninstalling:**
 ```bash
+vega device uninstall-app --appName com.abhay.tubenest.main
+```
+
+### Moving from YouTube TV (Ad-skip)
+
+Versions up to 0.4 used the app ID `com.abhay.yttv`. The stick treats TubeNest as a different app, so
+it installs next to the old one and starts empty: sign in to YouTube again and upload your videos
+again. Once they are in TubeNest, remove the old app (this deletes the videos inside it):
+
+```bash
 vega device uninstall-app --appName com.abhay.yttv.main
 ```
+
+Don't keep both open: they use the same port for uploads.
 
 ## 7. Using it
 
 - **YouTube** works as usual, with ads skipped and SponsorBlock segments jumped over.
-- **Add your own videos:** on the YouTube home screen a small pill shows a link such as
+- **Add your own videos:** for the first 15 seconds the YouTube home screen shows a link such as
   `http://192.168.1.50:8080`. Open it on a phone or PC on the same Wi-Fi (or press **☰** on the remote
   and scan the QR code). Upload videos there; thumbnails are made automatically while that page is open.
 - **Watch them:** press **☰** → *My Videos* → pick a video → **OK**.
-  **OK** = play/pause, **◀ / ▶** = 10 s, **Back** = close.
+- **Subtitles or different audio (optional):** on the upload page, open *Optional: subtitles or different audio*,
+  choose an `.srt` / `.vtt` and/or `.mp3`, then choose the video. For a video that is already on the stick, use
+  *Add subtitles* / *Add audio* under its name. During playback **☰** turns the subtitles on and off.
+  **OK** = play/pause, **◀ / ▶** = 10 s, **▼** = next video, **Back** = close.
+  **▲** changes loop all / shuffle / repeat one / play once (also a button at the top of the list).
+- **While watching YouTube:** the gear button or **☰** opens quality, shuffle / repeat, audio
+  language, subtitles, speed and skip settings.
 - The app must be **open on the TV** while uploading. MP4 (H.264) plays best.
 
 ## Troubleshooting

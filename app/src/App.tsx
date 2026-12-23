@@ -1,7 +1,7 @@
 import {WebView} from '@amazon-devices/webview';
 import * as React from 'react';
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {BackHandler, Dimensions, StyleSheet, Text, View} from 'react-native';
+import {BackHandler, StyleSheet, View} from 'react-native';
 import {
   useHideSplashScreenCallback,
   usePreventHideSplashScreen,
@@ -9,7 +9,11 @@ import {
 } from '@amazon-devices/react-native-kepler';
 import {SockServer} from '@amazon-devices/sockserver';
 import {UPLOAD_PAGE} from './uploadPage';
+import {YOUTUBE_SCRIPT} from './youtubeScript';
+import {UploadLink} from './UploadLink';
+import {extrasFor, isCompanion} from './extras';
 import {NativePlayer, PlayerHandle} from './NativePlayer';
+import {PLAY_MODES, PlayMode, nextVideo, usePlayMode} from './playMode';
 import {
   WebViewErrorEvent,
   WebViewMessageEvent,
@@ -26,123 +30,7 @@ const TV_USER_AGENT =
   '(unlike Gecko) v8/8.8.278.17-jit gles Starboard/15, ' +
   'Amazon_ATV_mt8696_2025/0 (Amazon, AFTKRT, Wireless) com.amazon.firetv.youtube/25';
 
-// Runs inside YouTube before it loads: hides ad slots, skips video ads, and
-// skips SponsorBlock segments (sponsors, self-promo, "like & subscribe").
-const YOUTUBE_SCRIPT = `
-(function () {
-  if (window.__yttv) { return; }
-  window.__yttv = true;
-  var css = [
-    'ytlr-ad-slot-renderer', 'ytlr-promoted-sparkles-text-search-renderer',
-    'ytlr-display-ad-renderer', 'ytlr-banner-promo-renderer',
-    'ytlr-masthead-renderer', 'ytlr-masthead-ad-renderer', 'ytlr-statement-banner-renderer',
-    '.ytp-ad-overlay-container'
-  ].join(',') + '{display:none !important;}';
-  function addStyle() {
-    if (!document.head) { return false; }
-    var s = document.createElement('style'); s.textContent = css;
-    document.head.appendChild(s); return true;
-  }
-  if (!addStyle()) { document.addEventListener('DOMContentLoaded', addStyle); }
-
-  window.__yttvVideoId = function () {
-    var m = String(location.href).match(/[?&]v=([A-Za-z0-9_-]{11})/);
-    return m ? m[1] : null;
-  };
-
-  var SKIP = ['.ytp-ad-skip-button', '.ytp-ad-skip-button-modern', '.ytp-skip-ad-button',
-    'ytlr-skip-button-renderer', '.ytlr-skip-ad-button', '[class*="skip-ad"]'];
-  function adPlaying() {
-    return !!document.querySelector(
-      '.ad-showing, .ad-interrupting, ytlr-ad-preview-renderer, ytlr-player-ad-overlay-renderer');
-  }
-
-  var sbVideo = null, segments = [];
-  function loadSegments(id) {
-    sbVideo = id; segments = [];
-    var cats = encodeURIComponent('["sponsor","selfpromo","interaction"]');
-    fetch('https://sponsor.ajay.app/api/skipSegments?videoID=' + id + '&categories=' + cats)
-      .then(function (r) { return r.ok ? r.json() : []; })
-      .then(function (list) {
-        if (sbVideo === id) { segments = list.map(function (s) { return s.segment; }); }
-      }).catch(function () {});
-  }
-
-  setInterval(function () {
-    try {
-      var video = document.querySelector('video');
-      if (!video) { return; }
-      if (adPlaying()) {
-        video.muted = true;
-        if (isFinite(video.duration) && video.duration > 0) { video.currentTime = video.duration; }
-        else { video.playbackRate = 16; }
-        SKIP.forEach(function (sel) { var b = document.querySelector(sel); if (b) { b.click(); } });
-        return;
-      }
-      var id = window.__yttvVideoId();
-      if (id && id !== sbVideo) { loadSegments(id); }
-      var t = video.currentTime;
-      for (var i = 0; i < segments.length; i++) {
-        var s = segments[i];
-        if (t >= s[0] && t < s[1] - 0.5) { video.currentTime = s[1]; break; }
-      }
-    } catch (e) {}
-  }, 300);
-
-  document.addEventListener('playing', function (ev) {
-    var v = ev.target;
-    if (v && v.tagName === 'VIDEO' && !adPlaying() && v.muted) { v.muted = false; v.playbackRate = 1; }
-  }, true);
-
-
-  // Hide unwanted sections from YouTube's menu, plus Shorts shelves.
-  var HIDE = ['shorts', 'podcasts', 'live', 'movies & tv', 'movies and tv', 'gaming', 'sports'];
-  function hideMenu() {
-    if (!document.body) { return; }
-    var all = document.body.getElementsByTagName('*');
-    for (var i = 0; i < all.length; i++) {
-      var el = all[i];
-      if (el.children.length > 1 || el.__yttvChecked) { continue; }
-      var txt = (el.textContent || '').trim().toLowerCase();
-      if (!txt || txt.length > 14 || HIDE.indexOf(txt) < 0) { continue; }
-      // Menu entries for all; whole shelves only for Shorts (a "LIVE" badge
-      // on a video must not hide its shelf).
-      var re = txt === 'shorts' ? /GUIDE-ENTRY|GUIDE-ITEM|TAB-RENDERER|CHIP|SHELF/
-        : /GUIDE-ENTRY|GUIDE-ITEM|TAB-RENDERER|CHIP/;
-      var node = el;
-      for (var up = 0; up < 8 && node && node !== document.body; up++) {
-        var tag = node.tagName || '';
-        if (re.test(tag)) {
-          node.style.setProperty('display', 'none', 'important');
-          break;
-        }
-        node = node.parentElement;
-      }
-      el.__yttvChecked = true;
-    }
-  }
-  setInterval(hideMenu, 1000);
-
-
-
-  var lastRoute = null;
-  setInterval(function () {
-    var signin = !!document.querySelector('ytlr-welcome, ytlr-url-sign-in-renderer, ytlr-qr-code-renderer, ytlr-sign-in-renderer, ytlr-account-selector');
-    var r = String(location.hash || '') + (signin ? '|signin' : '');
-    if (r !== lastRoute && window.ReactNativeWebView) {
-      lastRoute = r;
-      window.ReactNativeWebView.postMessage('route:' + r);
-    }
-  }, 700);
-})();
-true;
-`;
-
 type Mode = 'youtube' | 'videos';
-
-// Sizes below are designed for a 1920-wide screen; scale to the real layout width.
-const SCALE = Dimensions.get('window').width / 1920;
-const px = (n: number) => Math.round(n * SCALE);
 
 // Home-ish YouTube screens where the "add videos" panel is shown.
 const isHomeRoute = (r: string) =>
@@ -153,9 +41,17 @@ export const App = () => {
   const [mode, setMode] = useState<Mode>('youtube');
   const [offline, setOffline] = useState(false);
   const [route, setRoute] = useState('');
+  const [homeReady, setHomeReady] = useState(false); // YouTube's home screen has loaded once
   const [ip, setIp] = useState('');
   const [serverError, setServerError] = useState('');
   const [playing, setPlaying] = useState<string | null>(null); // file name
+  const [playMode, setPlayMode] = usePlayMode();
+  const [opened, setOpened] = useState(0); // times My Videos had to be opened again
+  const pageUp = useRef(false); // the My Videos page is running
+  const filesRef = useRef<string[]>([]); // My Videos, in the order shown
+  const allFilesRef = useRef<string[]>([]); // the same, with thumbnails, subtitles and added audio
+  const playedRef = useRef<string[]>([]); // played in this shuffle round
+  const failedRef = useRef(0); // videos in a row that could not be played
   const playerRef = useRef<PlayerHandle | null>(null);
   usePreventHideSplashScreen();
   const hideSplashScreenCallback = useHideSplashScreenCallback();
@@ -193,7 +89,11 @@ export const App = () => {
   const pushList = useCallback(() => {
     fetch(`http://127.0.0.1:${PORT}/api/list`)
       .then(r => r.text())
-      .then(txt => webRef.current?.injectJavaScript(`window.__setData && window.__setData(${txt});true;`))
+      .then(txt => {
+        allFilesRef.current = (JSON.parse(txt).files as {name: string}[]).map(f => f.name);
+        filesRef.current = allFilesRef.current.filter(n => !isCompanion(n));
+        webRef.current?.injectJavaScript(`window.__setData && window.__setData(${txt});true;`);
+      })
       .catch(() => {});
   }, []);
 
@@ -205,15 +105,58 @@ export const App = () => {
     return () => { clearTimeout(first); clearInterval(t); };
   }, [mode, pushList]);
 
+  // Keep the shuffle/repeat button in My Videos in step.
+  const pushMode = useCallback(() => {
+    webRef.current?.injectJavaScript(`window.__setMode && window.__setMode(${JSON.stringify(playMode)});true;`);
+  }, [playMode]);
+  useEffect(() => { if (mode === 'videos' && !playing) { pushMode(); } }, [mode, playing, pushMode]);
+
+  const cycleMode = useCallback(() => {
+    const ids = Object.keys(PLAY_MODES) as PlayMode[];
+    setPlayMode(ids[(ids.indexOf(playMode) + 1) % ids.length]);
+  }, [playMode, setPlayMode]);
+
+  // Move on from the current video: by itself at the end, or with the Down key.
+  const playNext = useCallback((byUser: boolean) => {
+    if (playing) { setPlaying(nextVideo(filesRef.current, playing, playMode, playedRef.current, byUser)); }
+  }, [playMode, playing]);
+
+  // SponsorBlock: YouTube's page is not allowed to contact it, so ask from here.
+  const sendSegments = useCallback((id: string) => {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) { return; }
+    const cats = '["sponsor","selfpromo","interaction","intro","outro","preview","music_offtopic","filler"]';
+    fetch(`https://sponsor.ajay.app/api/skipSegments?videoID=${id}&categories=${encodeURIComponent(cats)}`)
+      .then(r => (r.ok ? r.json() : [])) // 404 = nothing marked for this video
+      .then(list => webRef.current?.injectJavaScript(
+        `window.__tubenestSegments && window.__tubenestSegments(${JSON.stringify(id)}, ${JSON.stringify(list)});true;`))
+      .catch(() => {});
+  }, []);
+
   const onMessage = useCallback((e: WebViewMessageEvent) => {
     const data = e.nativeEvent.data;
     if (data === 'exit-library') { setOffline(false); setMode('youtube'); return; }
-    if (data === 'need-data') { pushList(); return; }
+    if (data === 'need-data') { pageUp.current = true; pushList(); pushMode(); return; }
+    if (data === 'home-ready') { setHomeReady(true); return; }
+    if (data === 'cycle-mode') { cycleMode(); return; }
+    if (data.startsWith('segments:')) { sendSegments(data.slice(9)); return; }
     if (data.startsWith('route:')) { setRoute(data.slice(6)); }
-    if (data.startsWith('play:')) { setPlaying(data.slice(5)); }
-  }, [pushList]);
+    if (data.startsWith('play:')) {
+      playedRef.current = [];
+      failedRef.current = 0;
+      setPlaying(data.slice(5));
+    }
+  }, [pushList, pushMode, cycleMode, sendSegments]);
 
-  // Remote: ☰ opens/closes My Videos; in My Videos, Back and Play/Pause go to the page.
+  // When ☰ is pressed while YouTube is still starting, the WebView sometimes never loads
+  // My Videos. The page reports within a second, so open it again if it stays silent.
+  useEffect(() => {
+    if (mode !== 'videos' || playing) { return; }
+    pageUp.current = false;
+    const t = setTimeout(() => { if (!pageUp.current) { setOpened(n => n + 1); } }, 3000);
+    return () => clearTimeout(t);
+  }, [mode, playing, opened]);
+
+  // Remote: ☰ opens/closes My Videos (or the player options during a YouTube video); in My Videos, Back and Play/Pause go to the page.
   useTVEventHandler((evt: any) => {
     if (!evt || evt.eventKeyAction !== 0) { return; }
     const web = webRef.current;
@@ -222,10 +165,17 @@ export const App = () => {
       if (evt.eventType === 'select' || evt.eventType === 'playpause') { p?.togglePause(); }
       else if (evt.eventType === 'right' || evt.eventType === 'skip_forward' || evt.eventType === 'forward') { p?.seekBy(10); }
       else if (evt.eventType === 'left' || evt.eventType === 'skip_backward' || evt.eventType === 'rewind') { p?.seekBy(-10); }
+      else if (evt.eventType === 'up') { cycleMode(); p?.showInfo(); }
+      else if (evt.eventType === 'down') { playNext(true); }
+      else if (evt.eventType === 'menu' && p?.toggleSubtitles()) { /* done */ }
       else if (evt.eventType === 'back' || evt.eventType === 'menu') { setPlaying(null); }
       return;
     }
     if (evt.eventType === 'menu' || evt.eventType === 'context_menu') {
+      if (mode === 'youtube' && /watch\?/.test(route)) { // during a video: player options
+        web?.injectJavaScript('window.__tubenestPanel && window.__tubenestPanel();true;');
+        return;
+      }
       setOffline(false);
       setMode(m => (m === 'youtube' ? 'videos' : 'youtube'));
     } else if (mode === 'videos' && evt.eventType === 'back') {
@@ -241,13 +191,18 @@ export const App = () => {
     return () => sub.remove();
   }, [mode, playing]);
 
+  // Addresses of a stored file: on the stick itself, then through its network address.
+  const fileUrls = (name: string) =>
+    ['127.0.0.1', ip].filter(Boolean).map(h => `http://${h}:${PORT}/v/${encodeURIComponent(name)}`);
+  const extras = playing ? extrasFor(playing, allFilesRef.current) : {};
+
   const showPanel = mode === 'youtube' && isHomeRoute(route);
 
   return (
     <View style={[styles.container, playing ? styles.clear : null]}>
       {playing ? null : (
       <WebView
-        key={mode}
+        key={mode === 'videos' ? `videos${opened}` : mode}
         ref={webRef}
         style={styles.webview}
         allowSystemKeyEvents
@@ -265,10 +220,10 @@ export const App = () => {
         onMessage={onMessage}
         onLoad={() => {
           hideSplashScreenCallback();
-          if (mode === 'youtube') { webRef.current?.injectJavaScript(YOUTUBE_SCRIPT); } else { pushList(); }
+          if (mode === 'youtube') { webRef.current?.injectJavaScript(YOUTUBE_SCRIPT); } else { pushList(); pushMode(); }
         }}
         onError={({nativeEvent: {code, url, description}}: WebViewErrorEvent) => {
-          console.error(`[YTTV onError]: (${code}: ${url}) ${description}`);
+          console.error(`[TubeNest onError]: (${code}: ${url}) ${description}`);
           hideSplashScreenCallback();
           // YouTube itself could not load (no internet): open My Videos instead,
           // which works offline. Errors from YouTube's own sub-requests are ignored.
@@ -282,25 +237,29 @@ export const App = () => {
       )}
       {playing ? (
         <NativePlayer
+          key={playing}
           ref={playerRef}
+          mode={playMode}
           title={playing.replace(/\.[^.]+$/, '')}
-          urls={[
-            `http://127.0.0.1:${PORT}/v/${encodeURIComponent(playing)}`,
-            ...(ip ? [`http://${ip}:${PORT}/v/${encodeURIComponent(playing)}`] : []),
-          ]}
-          onClose={() => setPlaying(null)}
+          urls={fileUrls(playing)}
+          subtitles={extras.subtitles && fileUrls(extras.subtitles)[0]}
+          audioUrls={extras.audio ? fileUrls(extras.audio) : undefined}
+          onPlaying={() => { failedRef.current = 0; }}
+          onEnded={() => {
+            if (playMode === 'one') { return true; } // the player starts it again
+            playNext(false);
+            return false;
+          }}
+          onFailed={() => {
+            // Skip a file that can't be played, unless nothing can.
+            failedRef.current += 1;
+            if (playMode === 'loop' || playMode === 'shuffle') {
+              if (failedRef.current < filesRef.current.length) { playNext(false); }
+            }
+          }}
         />
       ) : null}
-      {showPanel && !playing ? (
-        <View style={styles.pill} pointerEvents="none">
-          <Text style={styles.pillText} numberOfLines={1}>
-            {link ? 'Add videos: ' : 'Connect to Wi-Fi to add videos'}
-            {link ? <Text style={styles.pillLink}>{link}</Text> : null}
-            {'   ·   ☰ My Videos'}
-            {serverError ? `   (server: ${serverError})` : ''}
-          </Text>
-        </View>
-      ) : null}
+      <UploadLink visible={showPanel && !playing} ready={homeReady} link={link} error={serverError} />
     </View>
   );
 };
@@ -309,18 +268,4 @@ const styles = StyleSheet.create({
   container: {flex: 1, backgroundColor: '#000000'},
   clear: {backgroundColor: 'transparent'},
   webview: {flex: 1, backgroundColor: '#000000'},
-  // Small one-line hint in the top-right corner of YouTube's home screen.
-  pill: {
-    position: 'absolute',
-    top: px(30),
-    right: px(48),
-    paddingHorizontal: px(24),
-    paddingVertical: px(10),
-    borderRadius: px(40),
-    borderWidth: px(2),
-    borderColor: '#e8317a',
-    backgroundColor: 'rgba(14,14,18,0.88)',
-  },
-  pillText: {color: '#d6d6de', fontSize: px(26)},
-  pillLink: {color: '#ff5aa5', fontWeight: '700'},
 });
